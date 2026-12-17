@@ -32,6 +32,14 @@ export function toggleTheme() {
   applyTheme(state.theme === 'dark' ? 'light' : 'dark')
 }
 
+export function resetFrequencyDoses(unit = 'mg') {
+  const normalizedUnit = unit === 'mcg' ? 'mcg' : 'mg'
+  state.frequency.protocolA.dose = null
+  state.frequency.protocolA.doseUnit = normalizedUnit
+  state.frequency.protocolB.dose = null
+  state.frequency.protocolB.doseUnit = normalizedUnit
+}
+
 export const state = reactive({
   theme: getInitialTheme(),
 
@@ -71,3 +79,7 @@ export const state = reactive({
     }
   }
 })
+
+if (typeof document !== 'undefined' && !document.documentElement.dataset.theme) {
+  document.documentElement.dataset.theme = state.theme
+}

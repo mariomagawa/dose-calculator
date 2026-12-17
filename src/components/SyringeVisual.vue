@@ -154,14 +154,13 @@
         rx="2"
         fill="var(--syringe-plunger-rod)"
       />
-      <line
+      <rect
         class="plunger-rod-rib"
-        :x1="rodStartX"
-        y1="84"
-        :x2="thumbX"
-        y2="84"
-        stroke="var(--syringe-barrel-stroke)"
-        stroke-width="1"
+        :x="rodStartX"
+        y="83.5"
+        :width="rodWidth"
+        height="1"
+        fill="var(--syringe-barrel-stroke)"
         opacity="0.6"
       />
 
@@ -254,7 +253,10 @@
     <div class="syringe-meta-bar mono-num">
       <span>Seringa {{ syringeMl }}mL ({{ maxUnits }} U)</span>
       <span>1 traço = {{ minorTickStepUnits }} {{ minorTickStepUnits === 1 ? 'Unidade' : 'Unidades' }}</span>
-      <span>Preenchimento: {{ Math.round(fillPct) }}%</span>
+      <span v-if="isOverCapacity" class="overflow-meta-tag">
+        Preenchimento: {{ Math.round(rawFillPct) }}% (Excedido)
+      </span>
+      <span v-else>Preenchimento: {{ Math.round(fillPct) }}%</span>
     </div>
   </div>
 </template>
@@ -280,13 +282,22 @@ const maxUnits = computed(() => Math.round((props.syringeMl || 1) * 100))
 const minorTickStepUnits = computed(() => (maxUnits.value === 100 ? 2 : 1))
 
 const isOverCapacity = computed(() => {
-  return props.syringeMl > 0 && props.drawVolume > props.syringeMl + 1e-9
+  return (
+    Number.isFinite(props.syringeMl) &&
+    props.syringeMl > 0 &&
+    Number.isFinite(props.drawVolume) &&
+    props.drawVolume > props.syringeMl + 1e-9
+  )
+})
+
+const rawFillPct = computed(() => {
+  if (!Number.isFinite(props.syringeMl) || props.syringeMl <= 0) return 0
+  if (!Number.isFinite(props.drawVolume) || props.drawVolume <= 0) return 0
+  return (props.drawVolume / props.syringeMl) * 100
 })
 
 const fillPct = computed(() => {
-  if (!props.syringeMl || props.syringeMl <= 0) return 0
-  const pct = (props.drawVolume / props.syringeMl) * 100
-  return Math.max(0, Math.min(100, pct))
+  return Math.max(0, Math.min(100, rawFillPct.value))
 })
 
 const sealX = computed(() => SCALE_X0 + (fillPct.value / 100) * SCALE_WIDTH)
@@ -297,7 +308,9 @@ const rodWidth = computed(() => Math.max(0, thumbX.value - rodStartX.value))
 const badgeX = computed(() => Math.max(108, Math.min(396, sealX.value)))
 
 const badgeLabel = computed(() => {
-  const unitsVal = props.drawUnits || props.drawVolume * 100
+  const safeVolume = Number.isFinite(props.drawVolume) ? Math.max(0, props.drawVolume) : 0
+  const unitsVal =
+    Number.isFinite(props.drawUnits) && props.drawUnits > 0 ? props.drawUnits : safeVolume * 100
   if (isOverCapacity.value) {
     return `> ${maxUnits.value} U`
   }
@@ -322,7 +335,7 @@ const liquidColors = computed(() => {
       bottom: '#b45309',
       badgeBg: 'var(--amber-soft)',
       badgeBorder: 'var(--amber)',
-      badgeText: 'var(--amber)'
+      badgeText: 'var(--amber-text)'
     }
   }
   return {
@@ -437,5 +450,10 @@ const getUnitX = (unitVal) => {
   border-top: 1px solid var(--border-subtle);
   font-size: 0.75rem;
   color: var(--text-muted);
+}
+
+.overflow-meta-tag {
+  color: var(--danger);
+  font-weight: 700;
 }
 </style>

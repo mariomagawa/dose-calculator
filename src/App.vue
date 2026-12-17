@@ -14,8 +14,10 @@
       <div class="header-actions">
         <nav class="tab-nav" role="tablist" aria-label="Modo da aplicação">
           <button
+            id="tab-calculator"
             type="button"
             role="tab"
+            aria-controls="panel-calculator"
             :aria-selected="state.activeTab === 'calculator'"
             class="tab-btn"
             :class="{ active: state.activeTab === 'calculator' }"
@@ -25,8 +27,10 @@
             <span class="tab-label">Calculadora</span>
           </button>
           <button
+            id="tab-frequency"
             type="button"
             role="tab"
+            aria-controls="panel-frequency"
             :aria-selected="state.activeTab === 'frequency'"
             class="tab-btn"
             :class="{ active: state.activeTab === 'frequency' }"
@@ -52,7 +56,14 @@
 
     <transition name="fade" mode="out-in">
       <!-- Calculator View -->
-      <main v-if="state.activeTab === 'calculator'" class="main-layout" key="calculator">
+      <main
+        v-if="state.activeTab === 'calculator'"
+        id="panel-calculator"
+        role="tabpanel"
+        aria-labelledby="tab-calculator"
+        class="main-layout"
+        key="calculator"
+      >
         <!-- Left Column: Inputs (Steps) -->
         <div class="configuration-section">
           <!-- Step 0: Peptide Selector -->
@@ -333,7 +344,14 @@
       </main>
 
       <!-- Frequency View -->
-      <main v-else-if="state.activeTab === 'frequency'" class="frequency-layout" key="frequency">
+      <main
+        v-else-if="state.activeTab === 'frequency'"
+        id="panel-frequency"
+        role="tabpanel"
+        aria-labelledby="tab-frequency"
+        class="frequency-layout"
+        key="frequency"
+      >
         <FrequencyView />
       </main>
     </transition>
@@ -381,7 +399,7 @@ import {
   AlertCircle as AlertCircleIcon,
   AlertOctagon as AlertOctagonIcon
 } from 'lucide-vue-next'
-import { state, toggleTheme } from './state.js'
+import { state, toggleTheme, resetFrequencyDoses } from './state.js'
 import {
   PEPTIDES,
   GENERIC_PEPTIDE,
@@ -516,6 +534,13 @@ const scrollToResults = () => {
   resultsSectionRef.value?.scrollIntoView({ behavior: 'smooth', block: 'start' })
 }
 
+const frequencyUnit = computed(() => {
+  if (state.frequency.selectedMedication === 'Personalizado (Modo Livre)') {
+    return state.unit === 'UI' ? 'UI' : 'mg'
+  }
+  return 'mg'
+})
+
 // Auto-recolhe o Passo 0 em Modo Livre se o usuário iniciar diretamente pelos Passos 1–4
 watch(
   [() => state.vialAmount, () => state.diluentMl, () => state.doseAmount, () => state.syringeMl],
@@ -525,16 +550,17 @@ watch(
       (vial !== null || diluent !== null || dose !== null || syringe !== null)
     ) {
       state.selectedPeptideId = 'custom'
+      state.frequency.selectedMedication = 'Personalizado (Modo Livre)'
     }
   }
 )
 
-// Sincroniza a dose escolhida na Calculadora com o Protocolo A da aba Frequência
+// Sincroniza a dose escolhida na Calculadora com o Protocolo A da aba Frequência quando as unidades coincidem
 watch(
   () => state.doseAmount,
   (newDose) => {
     const parsed = parsePositiveNumber(newDose)
-    if (parsed !== null) {
+    if (parsed !== null && currentUnit.value === frequencyUnit.value) {
       state.frequency.protocolA.dose = parsed
       if (state.frequency.protocolA.freq === null) {
         state.frequency.protocolA.freq = currentPeptide.value?.defaultFrequencyDays || 7
@@ -590,6 +616,7 @@ const handleUnitChange = (newUnit) => {
   state.vialAmount = null
   state.doseAmount = null
   state.resetCounter++
+  resetFrequencyDoses('mg')
 }
 
 const handleReset = () => {
@@ -601,6 +628,12 @@ const handleReset = () => {
 }
 
 const openFrequencySimulation = () => {
+  const isCustom = state.selectedPeptideId === 'custom' || !state.selectedPeptideId
+  state.frequency.selectedMedication = isCustom
+    ? 'Personalizado (Modo Livre)'
+    : currentPeptide.value.name
+  const prefUnit = !isCustom && currentPeptide.value?.doseUnit === 'mcg' ? 'mcg' : 'mg'
+  state.frequency.protocolA.doseUnit = prefUnit
   const parsedDose = parsePositiveNumber(state.doseAmount)
   if (parsedDose !== null) {
     state.frequency.protocolA.dose = parsedDose
@@ -993,7 +1026,7 @@ const openFrequencySimulation = () => {
 }
 
 .amount-box.primary.is-warning .value {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 
 .amount-box.primary.is-danger .value {
@@ -1043,7 +1076,7 @@ const openFrequencySimulation = () => {
 }
 
 .clinical-alert.alert-warning .alert-icon {
-  color: var(--amber);
+  color: var(--amber-text);
 }
 
 .alert-icon {
@@ -1089,7 +1122,7 @@ const openFrequencySimulation = () => {
 /* Secondary Results */
 .secondary-results {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
   gap: 0.75rem;
   background: var(--surface-2);
   padding: 0.95rem 1rem;
@@ -1187,7 +1220,7 @@ const openFrequencySimulation = () => {
 
 @media (max-width: 992px) {
   .app-container {
-    padding-bottom: 5.5rem;
+    padding-bottom: 6.75rem;
   }
   .main-layout {
     grid-template-columns: 1fr;
@@ -1218,15 +1251,18 @@ const openFrequencySimulation = () => {
     flex-direction: column;
     gap: 0.1rem;
     min-width: 0;
+    overflow: hidden;
   }
   .mfb-dose {
     font-size: 0.72rem;
     color: var(--text-secondary);
     font-weight: 600;
+    overflow-wrap: anywhere;
   }
   .mfb-draw {
     font-size: 0.96rem;
     color: var(--accent-strong);
+    overflow-wrap: anywhere;
   }
   .mfb-vol {
     font-size: 0.8rem;
@@ -1267,7 +1303,7 @@ const openFrequencySimulation = () => {
 
 @media (max-width: 540px) {
   .app-container {
-    padding: 1rem 0.85rem 5.5rem;
+    padding: 1rem 0.85rem 6.75rem;
   }
   .draw-amounts {
     flex-direction: column;

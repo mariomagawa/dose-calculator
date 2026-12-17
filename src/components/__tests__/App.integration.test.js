@@ -429,4 +429,137 @@ describe('App.vue Integration Suite', () => {
     expect(document.documentElement.dataset.theme).toBe('dark')
     expect(localStorage.getItem('dose-calc-theme')).toBe('dark')
   })
+
+  it('preserves explicit mg custom dose on remount for mcg-default peptides and supports accent-insensitive search with ARIA tabs', async () => {
+    const wrapper = mount(App)
+
+    // ARIA tabs on category pills & accent-insensitive search
+    const activeCatTab = wrapper.find('.category-pill[role="tab"][aria-selected="true"]')
+    expect(activeCatTab.exists()).toBe(true)
+
+    const searchInput = wrapper.find('input[aria-label="Buscar peptídeo ou código"]')
+    await searchInput.setValue('neuropeptideos')
+    expect(wrapper.text()).toContain('Selank')
+    await searchInput.setValue('')
+
+    const cjcCard = wrapper
+      .findAll('.peptide-card')
+      .find(card => card.find('.pep-name').text().trim().includes('CJC SEM DAC'))
+    await cjcCard.trigger('click')
+
+    const doseGroup = wrapper.findAll('.option-group')[2]
+    await doseGroup.find('.custom-trigger').trigger('click')
+    const mgBtn = doseGroup.findAll('.unit-toggle-btn').find(b => b.text().trim() === 'mg')
+    await mgBtn.trigger('click')
+    await doseGroup.find('input[aria-label="Valor personalizado"]').setValue('3')
+    expect(state.doseAmount).toBe(3)
+
+    // Switch to Frequency and back -> must stay 3 mg, NOT 3000 mcg
+    const freqTab = wrapper.findAll('.tab-btn').find(b => b.text().includes('Frequência'))
+    const calcTab = wrapper.findAll('.tab-btn').find(b => b.text().includes('Calculadora'))
+    await freqTab.trigger('click')
+    await nextTick()
+    await calcTab.trigger('click')
+    await nextTick()
+
+    const restoredDoseGroup = wrapper.findAll('.option-group')[2]
+    expect(restoredDoseGroup.find('input[aria-label="Valor personalizado"]').element.value).toBe('3')
+    expect(restoredDoseGroup.find('.unit-toggle-btn.active').text().trim()).toBe('mg')
+  })
+
+  it('preserves Frequency medication across tab switches, prevents UI->mg sync mismatch, and handles freqCustom/quick-vial validation', async () => {
+    const wrapper = mount(App)
+
+    // Setup Modo Livre in UI
+    const customCard = wrapper
+      .findAll('.peptide-card')
+      .find(card => card.find('.pep-name').text().trim() === 'Outro / Personalizado')
+    await customCard.trigger('click')
+    await wrapper.findAll('.unit-seg-btn').find(b => b.text().trim() === 'UI').trigger('click')
+    await clickOptionInGroup(wrapper, 0, '500UI')
+    await clickOptionInGroup(wrapper, 1, '2mL')
+    await clickOptionInGroup(wrapper, 2, '50 UI')
+    await clickOptionInGroup(wrapper, 3, '1mL')
+
+    await wrapper.find('.btn-freq-link').trigger('click')
+    await nextTick()
+    expect(wrapper.find('#dose-a').element.value).toBe('50')
+
+    // Switch medication in Frequency from UI (Modo Livre) to mg (Tirzepatida) -> clears UI dose & hides incompatible sync btn
+    await wrapper.find('#med-select').setValue('Tirzepatida')
+    await nextTick()
+    expect(wrapper.find('#dose-a').element.value).toBe('')
+    expect(wrapper.findAll('.btn-sync-calc')).toHaveLength(0)
+
+    // Switch to Testosterona Cipionato, go to Calculator and return -> must preserve Testosterona Cipionato
+    await wrapper.find('#med-select').setValue('Testosterona Cipionato')
+    await nextTick()
+    await wrapper.find('#tab-calculator').trigger('click')
+    await nextTick()
+    await wrapper.find('#tab-frequency').trigger('click')
+    await nextTick()
+    expect(wrapper.find('#med-select').element.value).toBe('Testosterona Cipionato')
+
+    // Custom frequency focus does not clear chart; invalid 0 shows error and clears on blur; comma 3,5 works
+    await wrapper.find('#med-select').setValue('Tirzepatida')
+    await wrapper.find('#dose-a').setValue('2.5')
+    await wrapper.findAll('.protocol-a .freq-btn').find(b => b.text() === '7d').trigger('click')
+    await nextTick()
+    expect(wrapper.find('.chart-stage svg').exists()).toBe(true)
+
+    const customFreqA = wrapper.find('input[aria-label="Frequência personalizada protocolo A"]')
+    await customFreqA.trigger('focus')
+    await nextTick()
+    expect(wrapper.find('.chart-stage svg').exists()).toBe(true)
+
+    await customFreqA.setValue('0')
+    expect(wrapper.find('.protocol-a .inline-error-hint').exists()).toBe(true)
+    await customFreqA.trigger('blur')
+    expect(customFreqA.element.value).toBe('')
+    expect(wrapper.find('.protocol-a .inline-error-hint').exists()).toBe(false)
+
+    await customFreqA.setValue('3,5')
+    expect(state.frequency.protocolA.freq).toBe(3.5)
+
+    // Long protocol label still preserves numeric (~value) in SVG right-side annotations
+    await wrapper.find('input[aria-label="Nome do protocolo A"]').setValue('Protocolo A Longo 123')
+    await nextTick()
+    const svgTexts = wrapper.findAll('.chart-stage svg text').map(t => t.text())
+    expect(svgTexts.some(t => t.includes('Pico') && t.includes('mg)'))).toBe(true)
+
+    // Quick vial preset leaves "Outro" empty; typing custom updates vialAmount
+    const quick15Btn = wrapper.findAll('.quick-vial-btn').find(b => b.text().trim() === '15mg')
+    await quick15Btn.trigger('click')
+    const customVialInput = wrapper.find('input[aria-label="Frasco personalizado na simulação"]')
+    expect(customVialInput.element.value).toBe('')
+    await customVialInput.setValue('12')
+    expect(state.vialAmount).toBe(12)
+  })
+
+  it('displays overflow percentage in SyringeVisual meta bar and formats mcg legend cleanly in StackingChart', async () => {
+    const wrapper = mount(App)
+    const customCard = wrapper
+      .findAll('.peptide-card')
+      .find(card => card.find('.pep-name').text().trim() === 'Outro / Personalizado')
+    await customCard.trigger('click')
+
+    // 15mg vial / 5mL / 5mg dose -> 1.667mL on 0.5mL syringe = 333% overflow
+    await clickOptionInGroup(wrapper, 0, '15mg')
+    await clickOptionInGroup(wrapper, 1, '5mL')
+    await clickOptionInGroup(wrapper, 2, '5mg')
+    await clickOptionInGroup(wrapper, 3, '0.5mL')
+
+    expect(wrapper.find('.syringe-meta-bar').text()).toContain('333% (Excedido)')
+
+    // Switch to Ipamorelin (mcg) and open Frequency -> legend displays mcg
+    await wrapper.find('#tab-frequency').trigger('click')
+    await nextTick()
+    await wrapper.find('#med-select').setValue('Ipamorelin')
+    await nextTick()
+    await wrapper.find('#dose-a').setValue('200')
+    await wrapper.findAll('.protocol-a .freq-btn').find(b => b.text() === '1d').trigger('click')
+    await nextTick()
+
+    expect(wrapper.find('.chart-legend').text()).toContain('200 mcg (0.2 mg) / 1d')
+  })
 })

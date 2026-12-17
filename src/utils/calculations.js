@@ -1,5 +1,7 @@
 const SYRINGE_SIZES = [0.3, 0.5, 1]
 
+const DECIMAL_NUMBER_RE = /^[+]?(\d+(\.\d*)?|\.\d+)([eE][+-]?\d+)?$/
+
 /**
  * Converte entradas numéricas (inclusive com vírgula pt-BR) em número estritamente positivo.
  * Retorna null para valores vazios, inválidos ou <= 0.
@@ -11,7 +13,7 @@ export function parsePositiveNumber(val) {
   }
   if (typeof val === 'string') {
     const normalized = val.trim().replace(',', '.')
-    if (!normalized) return null
+    if (!normalized || !DECIMAL_NUMBER_RE.test(normalized)) return null
     const parsed = Number(normalized)
     return Number.isFinite(parsed) && parsed > 0 ? parsed : null
   }
@@ -23,7 +25,8 @@ export function parsePositiveNumber(val) {
  */
 export function roundTo(num, decimals = 3) {
   if (typeof num !== 'number' || !Number.isFinite(num)) return 0
-  const clampedDecimals = Math.max(0, Math.min(10, Math.trunc(decimals)))
+  const safeDecimals = Number.isFinite(decimals) ? Math.trunc(decimals) : 3
+  const clampedDecimals = Math.max(0, Math.min(10, safeDecimals))
   const rounded = Number(num.toFixed(clampedDecimals))
   return Object.is(rounded, -0) ? 0 : rounded
 }
@@ -33,11 +36,15 @@ export function roundTo(num, decimals = 3) {
  */
 export function formatMetric(num, maxDecimals = 3) {
   if (typeof num !== 'number' || !Number.isFinite(num) || num === 0) return '0'
-  const threshold = Math.pow(10, -maxDecimals)
+  const safeDecimals = Math.max(
+    0,
+    Math.min(10, Number.isFinite(maxDecimals) ? Math.trunc(maxDecimals) : 3)
+  )
+  const threshold = Math.pow(10, -safeDecimals)
   if (num > 0 && num < threshold) {
-    return `< ${threshold.toFixed(maxDecimals)}`
+    return `< ${threshold.toFixed(safeDecimals)}`
   }
-  return String(roundTo(num, maxDecimals))
+  return String(roundTo(num, safeDecimals))
 }
 
 /**
@@ -78,18 +85,18 @@ export function calculateReconstitution({
   const drawVolume = dose / concentration
   const drawUnits = drawVolume * 100
   const rawTotalDoses = vial / dose
-  const fullDoses = Math.floor(rawTotalDoses + 1e-9)
+  const exceedsVial = dose > vial + 1e-9
 
-  const remainderRatio = rawTotalDoses - fullDoses
-  const leftoverFraction = remainderRatio > 0.02 ? remainderRatio : 0
-  const leftoverAmount =
-    leftoverFraction > 0 ? Math.max(0, roundTo(vial - fullDoses * dose, 3)) : 0
+  const fullDoses = exceedsVial ? 0 : Math.floor(rawTotalDoses + 1e-9)
+  const remainderRatio = exceedsVial ? 0 : rawTotalDoses - fullDoses
+  const leftoverFraction = !exceedsVial && remainderRatio > 0.02 ? remainderRatio : 0
+  const exactLeftover = leftoverFraction > 0 ? Math.max(0, vial - fullDoses * dose) : 0
+  const leftoverAmount = leftoverFraction > 0 ? roundTo(exactLeftover, 3) : 0
   const leftoverVolumeMl =
     leftoverFraction > 0 && leftoverAmount > 0
-      ? roundTo(leftoverAmount / concentration, 3)
+      ? roundTo(exactLeftover / concentration, 3)
       : 0
 
-  const exceedsVial = dose > vial + 1e-9
   const exceedsSyringe = !exceedsVial && drawVolume > syringe + 1e-9
 
   const recommendedSyringeMl = exceedsSyringe
@@ -101,7 +108,7 @@ export function calculateReconstitution({
     : 1
 
   const isMicroVolume =
-    !exceedsVial && !exceedsSyringe && drawUnits > 0 && drawUnits < 5
+    !exceedsVial && !exceedsSyringe && drawUnits > 0 && drawUnits < 5 - 1e-9
   const suggestSmallerSyringe = isMicroVolume && syringe > 0.3
 
   const fillPercentage = exceedsVial
@@ -123,11 +130,22 @@ export function calculateReconstitution({
   let recommendedDiluentForMicroVolume = null
   let resultingUnitsAtRecommendedDiluent = null
   if (isMicroVolume) {
-    const minDiluentFor5U = roundTo((vial * 0.05) / dose, 1)
-    const minDiluentFor10U = roundTo((vial * 0.1) / dose, 1)
-    if (minDiluentFor10U <= 4 && minDiluentFor10U > diluent) {
+    const ceilTenths = (val) => Math.ceil(val * 10 - 1e-9) / 10
+    const minDiluentFor5U = ceilTenths((vial * 0.05) / dose)
+    const minDiluentFor10U = ceilTenths((vial * 0.1) / dose)
+    const fitsSyringe = (d) => dose / (vial / d) <= syringe + 1e-9
+
+    if (
+      minDiluentFor10U <= 4 &&
+      minDiluentFor10U > diluent + 1e-9 &&
+      fitsSyringe(minDiluentFor10U)
+    ) {
       recommendedDiluentForMicroVolume = minDiluentFor10U
-    } else if (minDiluentFor5U <= 5 && minDiluentFor5U > diluent) {
+    } else if (
+      minDiluentFor5U <= 5 &&
+      minDiluentFor5U > diluent + 1e-9 &&
+      fitsSyringe(minDiluentFor5U)
+    ) {
       recommendedDiluentForMicroVolume = minDiluentFor5U
     }
     if (recommendedDiluentForMicroVolume !== null) {
@@ -141,12 +159,18 @@ export function calculateReconstitution({
   let recommendedDiluentForOverflow = null
   let resultingUnitsAtOverflowDiluent = null
   if (exceedsSyringe && !recommendedSyringeMl) {
-    const idealDiluentFor50U = roundTo((vial * 0.5) / dose, 1)
-    const maxDiluentFor100U = roundTo((vial * 1.0) / dose, 1)
-    if (idealDiluentFor50U >= 0.5 && idealDiluentFor50U < diluent) {
-      recommendedDiluentForOverflow = idealDiluentFor50U
-    } else if (maxDiluentFor100U >= 0.5 && maxDiluentFor100U < diluent) {
-      recommendedDiluentForOverflow = maxDiluentFor100U
+    const floorTenths = (val) => Math.floor(val * 10 + 1e-9) / 10
+    const idealDiluentForHalfSyringe = floorTenths((vial * syringe * 0.5) / dose)
+    const maxDiluentForFullSyringe = floorTenths((vial * syringe) / dose)
+    const isValidOverflowFix = (d) =>
+      d >= 0.5 - 1e-9 &&
+      d < diluent - 1e-9 &&
+      dose / (vial / d) <= syringe + 1e-9
+
+    if (isValidOverflowFix(idealDiluentForHalfSyringe)) {
+      recommendedDiluentForOverflow = idealDiluentForHalfSyringe
+    } else if (isValidOverflowFix(maxDiluentForFullSyringe)) {
+      recommendedDiluentForOverflow = maxDiluentForFullSyringe
     }
     if (recommendedDiluentForOverflow !== null) {
       resultingUnitsAtOverflowDiluent = roundTo(

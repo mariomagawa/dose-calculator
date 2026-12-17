@@ -16,22 +16,28 @@ describe('parsePositiveNumber & numeric formatting', () => {
     expect(parsePositiveNumber('  0,25 ')).toBe(0.25)
   })
 
-  it('rejects empty, invalid, zero, and negative inputs', () => {
+  it('rejects empty, invalid, zero, negative, and non-decimal literal inputs', () => {
     expect(parsePositiveNumber(null)).toBeNull()
     expect(parsePositiveNumber(undefined)).toBeNull()
     expect(parsePositiveNumber('')).toBeNull()
     expect(parsePositiveNumber('0')).toBeNull()
     expect(parsePositiveNumber(-3)).toBeNull()
     expect(parsePositiveNumber('2.5mg')).toBeNull()
+    expect(parsePositiveNumber('0x10')).toBeNull()
+    expect(parsePositiveNumber('0b10')).toBeNull()
+    expect(parsePositiveNumber('0o10')).toBeNull()
+    expect(parsePositiveNumber('1,2,3')).toBeNull()
     expect(parsePositiveNumber(Infinity)).toBeNull()
   })
 
-  it('roundTo never produces NaN on scientific notation values like 1e-7', () => {
+  it('roundTo never produces NaN on scientific notation values like 1e-7 and guards non-finite decimals', () => {
     expect(roundTo(1e-7, 3)).toBe(0)
     expect(roundTo(1e-7, 7)).toBe(0.0000001)
     expect(roundTo(-1e-7, 3)).toBe(0)
     expect(roundTo(NaN, 3)).toBe(0)
     expect(roundTo(2.3456, 2)).toBe(2.35)
+    expect(roundTo(2.3456, NaN)).toBe(2.346)
+    expect(formatMetric(0.0002, NaN)).toBe('< 0.001')
   })
 
   it('formatMetric avoids rounding tiny positive values down to 0', () => {
@@ -104,7 +110,7 @@ describe('calculateReconstitution', () => {
     expect(res.leftoverVolumeMl).toBe(0.2)
   })
 
-  it('flags critical error when dose exceeds total vial content', () => {
+  it('flags critical error when dose exceeds total vial content and zeros yield fields', () => {
     const res = calculateReconstitution({
       vialAmount: 5,
       diluentMl: 2,
@@ -116,6 +122,19 @@ describe('calculateReconstitution', () => {
     expect(res.exceedsSyringe).toBe(false)
     expect(res.status).toBe('critical')
     expect(res.fillPercentage).toBe(0)
+    expect(res.fullDoses).toBe(0)
+    expect(res.leftoverAmount).toBe(0)
+    expect(res.leftoverVolumeMl).toBe(0)
+
+    const tinyExceed = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: 2,
+      syringeMl: 1,
+      doseAmount: 10.000000002,
+      unit: 'mg'
+    })
+    expect(tinyExceed.exceedsVial).toBe(true)
+    expect(tinyExceed.fullDoses).toBe(0)
   })
 
   it('flags syringe overflow and recommends larger syringe when possible', () => {
@@ -146,7 +165,7 @@ describe('calculateReconstitution', () => {
     expect(over1ml.requiredSyringes).toBe(2)
   })
 
-  it('flags micro-volume (< 5 U) and suggests 0.3mL syringe when using larger syringes', () => {
+  it('flags micro-volume (< 5 U) and suggests 0.3mL syringe when using larger syringes without false positives on exact 5 U', () => {
     const res = calculateReconstitution({
       vialAmount: 10,
       diluentMl: 1,
@@ -158,6 +177,17 @@ describe('calculateReconstitution', () => {
     expect(res.isMicroVolume).toBe(true)
     expect(res.suggestSmallerSyringe).toBe(true)
     expect(res.status).toBe('warning')
+
+    // 0.14 / 2.8 = 0.049999999999999996 in IEEE-754 (exact 5 U mathematically)
+    const exactFiveU = calculateReconstitution({
+      vialAmount: 2.8,
+      diluentMl: 1,
+      syringeMl: 1,
+      doseAmount: 0.14,
+      unit: 'mg'
+    })
+    expect(exactFiveU.isMicroVolume).toBe(false)
+    expect(exactFiveU.status).toBe('normal')
   })
 
   it('supports UI unit cleanly', () => {
@@ -228,6 +258,78 @@ describe('calculateReconstitution', () => {
     expect(overflow.recommendedSyringeMl).toBeNull()
     expect(overflow.recommendedDiluentForOverflow).toBe(1)
     expect(overflow.resultingUnitsAtOverflowDiluent).toBe(50)
+  })
+
+  it('ceils micro-volume diluent recommendation so applying it always clears < 5 U warning', () => {
+    const res = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: 0.5,
+      syringeMl: 1,
+      doseAmount: 0.11,
+      unit: 'mg'
+    })
+    expect(res.isMicroVolume).toBe(true)
+    expect(res.recommendedDiluentForMicroVolume).toBe(4.6)
+
+    const afterFix = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: res.recommendedDiluentForMicroVolume,
+      syringeMl: 1,
+      doseAmount: 0.11,
+      unit: 'mg'
+    })
+    expect(afterFix.isMicroVolume).toBe(false)
+    expect(afterFix.drawUnits).toBeGreaterThanOrEqual(5)
+  })
+
+  it('scales overflow diluent recommendation to the selected syringe size (0.3mL / 0.5mL) so applying it always fits', () => {
+    const overflow03 = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: 5,
+      syringeMl: 0.3,
+      doseAmount: 3,
+      unit: 'mg'
+    })
+    expect(overflow03.exceedsSyringe).toBe(true)
+    expect(overflow03.recommendedSyringeMl).toBeNull()
+    expect(overflow03.recommendedDiluentForOverflow).toBe(0.5)
+    expect(overflow03.resultingUnitsAtOverflowDiluent).toBe(15)
+
+    const after03 = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: overflow03.recommendedDiluentForOverflow,
+      syringeMl: 0.3,
+      doseAmount: 3,
+      unit: 'mg'
+    })
+    expect(after03.exceedsSyringe).toBe(false)
+
+    const overflow05 = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: 5,
+      syringeMl: 0.5,
+      doseAmount: 3,
+      unit: 'mg'
+    })
+    expect(overflow05.recommendedDiluentForOverflow).toBe(0.8)
+    const after05 = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: overflow05.recommendedDiluentForOverflow,
+      syringeMl: 0.5,
+      doseAmount: 3,
+      unit: 'mg'
+    })
+    expect(after05.exceedsSyringe).toBe(false)
+
+    // Impossible to fit inside 0.3mL even at 0.5mL minimum diluent -> returns null rather than overflowing
+    const impossible03 = calculateReconstitution({
+      vialAmount: 10,
+      diluentMl: 5,
+      syringeMl: 0.3,
+      doseAmount: 8,
+      unit: 'mg'
+    })
+    expect(impossible03.recommendedDiluentForOverflow).toBeNull()
   })
 })
 

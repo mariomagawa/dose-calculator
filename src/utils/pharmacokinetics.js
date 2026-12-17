@@ -21,11 +21,19 @@ export function formatHalfLife(halfLifeDays) {
  * Calcula valores analíticos exatos em steady-state para decaimento de 1ª ordem.
  */
 export function calculateAnalyticalSteadyState(dose, intervalDays, halfLifeDays) {
-  const decayFactor = Math.pow(0.5, intervalDays / halfLifeDays)
-  const peakSteady = decayFactor >= 1 ? dose : dose / (1 - decayFactor)
+  const safeDose = parsePositiveNumber(dose)
+  const safeInterval = parsePositiveNumber(intervalDays)
+  const safeHalfLife = parsePositiveNumber(halfLifeDays)
+  if (safeDose === null || safeInterval === null || safeHalfLife === null) {
+    return null
+  }
+
+  const decayFactor = Math.pow(0.5, safeInterval / safeHalfLife)
+  const noSignificantDecay = decayFactor >= 1 - 1e-12
+  const peakSteady = noSignificantDecay ? safeDose : safeDose / (1 - decayFactor)
   const troughSteady = peakSteady * decayFactor
-  const averageSteady = (dose * halfLifeDays) / (Math.LN2 * intervalDays)
-  const accumulationRatio = decayFactor >= 1 ? 1 : 1 / (1 - decayFactor)
+  const averageSteady = (safeDose * safeHalfLife) / (Math.LN2 * safeInterval)
+  const accumulationRatio = noSignificantDecay ? 1 : 1 / (1 - decayFactor)
   const isCompleteWashout = decayFactor < 0.005
   const fluctuationPct =
     isCompleteWashout || troughSteady <= 0
@@ -47,19 +55,22 @@ export function calculateAnalyticalSteadyState(dose, intervalDays, halfLifeDays)
  * Calcula um horizonte de simulação compartilhado entre protocolos para alinhar o eixo X.
  */
 export function computeSimulationHorizon(halfLifeDays, intervals = []) {
-  const validIntervals = intervals.filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0)
+  const safeHalfLife = parsePositiveNumber(halfLifeDays) ?? 5.0
+  const validIntervals = Array.isArray(intervals)
+    ? intervals.filter(v => typeof v === 'number' && Number.isFinite(v) && v > 0)
+    : []
   const maxInterval = validIntervals.length > 0 ? Math.max(...validIntervals) : 7
   const safeMaxInterval = Math.max(0.25, maxInterval)
 
-  if (halfLifeDays < 0.3) {
+  if (safeHalfLife < 0.3) {
     return Math.max(7, Math.min(14, Math.ceil(safeMaxInterval * 6)))
   }
-  if (halfLifeDays < 2) {
+  if (safeHalfLife < 2) {
     return Math.max(14, Math.min(28, Math.ceil(safeMaxInterval * 7)))
   }
   return Math.max(
     35,
-    Math.min(90, Math.max(Math.ceil(halfLifeDays * 5.5), Math.ceil(safeMaxInterval * 6)))
+    Math.min(90, Math.max(Math.ceil(safeHalfLife * 5.5), Math.ceil(safeMaxInterval * 6)))
   )
 }
 
@@ -81,7 +92,12 @@ export function simulateProtocolCurve(dose, intervalDays, halfLifeDays, totalDay
       : computeSimulationHorizon(safeHalfLife, [safeInterval])
 
   const approxIntervals = Math.max(1, Math.ceil(safeTotalDays / safeInterval))
-  const samplesPerInterval = Math.max(1, Math.min(24, Math.floor(1200 / approxIntervals) - 2))
+  const needsEarlyDecaySamples = safeInterval > safeHalfLife * 4
+  const extraPerInterval = needsEarlyDecaySamples ? 4 : 0
+  const samplesPerInterval = Math.max(
+    1,
+    Math.min(24, Math.floor(1200 / approxIntervals) - 2 - extraPerInterval)
+  )
 
   const points = []
   const intervalDecay = Math.pow(0.5, safeInterval / safeHalfLife)
@@ -109,30 +125,46 @@ export function simulateProtocolCurve(dose, intervalDays, halfLifeDays, totalDay
     const nextTk = Math.min((k + 1) * safeInterval, safeTotalDays)
     const span = nextTk - tk
     if (span > 1e-6) {
+      const sampleTimes = []
       for (let s = 1; s <= samplesPerInterval; s++) {
         const frac = s / samplesPerInterval
         if (s < samplesPerInterval) {
-          const t = tk + span * frac
+          sampleTimes.push(tk + span * frac)
+        } else if (
+          nextTk < (k + 1) * safeInterval - 1e-6 ||
+          (k === maxK && Math.abs(nextTk - safeTotalDays) <= 1e-6)
+        ) {
+          sampleTimes.push(safeTotalDays)
+        }
+      }
+
+      if (span > safeHalfLife * 4) {
+        const upperLimit = k < maxK ? nextTk - 2e-5 : safeTotalDays - 1e-6
+        for (const mult of [0.5, 1, 2, 4]) {
+          const tEarly = tk + mult * safeHalfLife
+          if (tEarly > tk + 1e-5 && tEarly < upperLimit) {
+            sampleTimes.push(tEarly)
+          }
+        }
+      }
+
+      sampleTimes.sort((a, b) => a - b)
+      let lastPushedTime = tk
+      for (const rawT of sampleTimes) {
+        const roundedTime = Number(rawT.toFixed(5))
+        if (roundedTime > lastPushedTime) {
           points.push({
-            time: Number(t.toFixed(5)),
-            load: currentPostDoseLoad * Math.pow(0.5, (t - tk) / safeHalfLife)
+            time: roundedTime,
+            load: currentPostDoseLoad * Math.pow(0.5, (rawT - tk) / safeHalfLife)
           })
-        } else if (nextTk < (k + 1) * safeInterval - 1e-6) {
-          points.push({
-            time: Number(safeTotalDays.toFixed(5)),
-            load: currentPostDoseLoad * Math.pow(0.5, (safeTotalDays - tk) / safeHalfLife)
-          })
-        } else if (k === maxK && Math.abs(nextTk - safeTotalDays) <= 1e-6) {
-          points.push({
-            time: Number(safeTotalDays.toFixed(5)),
-            load: currentPostDoseLoad * Math.pow(0.5, (safeTotalDays - tk) / safeHalfLife)
-          })
+          lastPushedTime = roundedTime
         }
       }
     }
   }
 
   const steady = calculateAnalyticalSteadyState(safeDose, safeInterval, safeHalfLife)
+  if (!steady) return null
 
   return {
     points,
@@ -186,6 +218,9 @@ export function formatDuration(days) {
   if (typeof days !== 'number' || !Number.isFinite(days) || days <= 0) return '-'
 
   const totalRounded = Math.round(days * 10) / 10
+  if (totalRounded === 0) {
+    return '< 0.1 dias'
+  }
   let weeks = Math.floor(totalRounded / 7)
   let remainingDays = Math.round((totalRounded - weeks * 7) * 10) / 10
 

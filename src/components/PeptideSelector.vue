@@ -23,6 +23,7 @@
             <button
               type="button"
               class="unit-seg-btn"
+              :aria-pressed="unit === 'mg'"
               :class="{ active: unit === 'mg' }"
               @click="emit('update:unit', 'mg')"
             >
@@ -31,6 +32,7 @@
             <button
               type="button"
               class="unit-seg-btn"
+              :aria-pressed="unit === 'UI'"
               :class="{ active: unit === 'UI' }"
               @click="emit('update:unit', 'UI')"
             >
@@ -118,6 +120,8 @@
           v-for="cat in PEPTIDE_CATEGORIES"
           :key="cat.id"
           type="button"
+          role="tab"
+          :aria-selected="selectedCategory === cat.id"
           class="category-pill"
           :class="{ active: selectedCategory === cat.id }"
           @click="selectedCategory = cat.id"
@@ -203,6 +207,12 @@ const isExpanded = ref(false)
 
 const allPeptidesList = [...PEPTIDES, GENERIC_PEPTIDE]
 
+const normalizeSearchText = (str) =>
+  String(str || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+
 const selectedPeptide = computed(() => {
   if (!props.modelValue) return null
   return allPeptidesList.find(p => p.id === props.modelValue) || null
@@ -216,11 +226,11 @@ const filteredPeptides = computed(() => {
     }
 
     if (searchQuery.value.trim()) {
-      const q = searchQuery.value.toLowerCase().trim()
-      const matchName = pep.name.toLowerCase().includes(q)
-      const matchCode = pep.code?.toLowerCase().includes(q)
-      const matchDesc = pep.description?.toLowerCase().includes(q)
-      const matchCat = pep.categoryLabel?.toLowerCase().includes(q)
+      const q = normalizeSearchText(searchQuery.value.trim())
+      const matchName = normalizeSearchText(pep.name).includes(q)
+      const matchCode = normalizeSearchText(pep.code).includes(q)
+      const matchDesc = normalizeSearchText(pep.description).includes(q)
+      const matchCat = normalizeSearchText(pep.categoryLabel).includes(q)
       return matchName || matchCode || matchDesc || matchCat
     }
 

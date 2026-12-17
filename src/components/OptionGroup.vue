@@ -15,17 +15,18 @@
 
     <div class="body">
       <div class="grid" :class="{ compact: isCompact }">
-        <button
-          v-for="opt in options"
-          :key="opt.value"
-          type="button"
-          class="opt-btn"
-          :class="{
-            selected: isSelected(opt.value),
-            suggested: isSuggested(opt.value) && !isSelected(opt.value)
-          }"
-          @click="selectOption(opt.value)"
-        >
+          <button
+            v-for="opt in options"
+            :key="opt.value"
+            type="button"
+            class="opt-btn"
+            :aria-pressed="isSelected(opt.value)"
+            :class="{
+              selected: isSelected(opt.value),
+              suggested: isSuggested(opt.value) && !isSelected(opt.value)
+            }"
+            @click="selectOption(opt.value)"
+          >
           <span v-if="isSuggested(opt.value)" class="suggested-pill">Sugerido</span>
 
           <!-- Syringe style with ml + units -->
@@ -61,6 +62,8 @@
                 v-model="customValue"
                 :placeholder="activePlaceholder"
                 aria-label="Valor personalizado"
+                :aria-invalid="customInvalid ? 'true' : 'false'"
+                :aria-describedby="customInvalid ? errorHintId : undefined"
                 @input="handleCustomInput"
                 @blur="handleCustomBlur"
               />
@@ -70,6 +73,7 @@
                 <button
                   type="button"
                   class="unit-toggle-btn"
+                  :aria-pressed="customInputUnit === 'mg'"
                   :class="{ active: customInputUnit === 'mg' }"
                   @mousedown.prevent
                   @click="setCustomInputUnit('mg')"
@@ -79,6 +83,7 @@
                 <button
                   type="button"
                   class="unit-toggle-btn"
+                  :aria-pressed="customInputUnit === 'mcg'"
                   :class="{ active: customInputUnit === 'mcg' }"
                   @mousedown.prevent
                   @click="setCustomInputUnit('mcg')"
@@ -98,7 +103,7 @@
                 <XIcon :size="14" />
               </button>
             </div>
-            <span v-if="customInvalid" class="custom-error-hint">
+            <span v-if="customInvalid" :id="errorHintId" class="custom-error-hint" role="alert">
               Informe um número positivo maior que zero.
             </span>
           </div>
@@ -138,6 +143,7 @@ const isCustomMode = ref(false)
 const customInvalid = ref(false)
 const customInputUnit = ref(props.defaultCustomUnit === 'mcg' ? 'mcg' : 'mg')
 const customInputRef = ref(null)
+const errorHintId = `custom-err-${Math.random().toString(36).slice(2, 8)}`
 
 const activePlaceholder = computed(() => {
   if (props.allowMcgToggle) {
@@ -272,7 +278,6 @@ const syncFromModelValue = () => {
     if (!isFocused) {
       if (props.allowMcgToggle) {
         const shouldUseMcg =
-          customInputUnit.value === 'mcg' ||
           (props.defaultCustomUnit === 'mcg' && num < 1) ||
           num < 0.1
         customInputUnit.value = shouldUseMcg ? 'mcg' : 'mg'

@@ -12,14 +12,14 @@
           <span class="legend-swatch swatch-a"></span>
           <span class="legend-label">{{ protocolA.label }}</span>
           <span class="legend-meta mono-num">
-            {{ protocolA.dose }}{{ unit }} / {{ protocolA.interval }}d
+            {{ protocolA.doseDisplay || `${formatMetric(protocolA.dose, 3)}${unit}` }} / {{ protocolA.interval }}d
           </span>
         </div>
         <div v-if="protocolB" class="legend-item">
           <span class="legend-swatch swatch-b"></span>
           <span class="legend-label">{{ protocolB.label }}</span>
           <span class="legend-meta mono-num">
-            {{ protocolB.dose }}{{ unit }} / {{ protocolB.interval }}d
+            {{ protocolB.doseDisplay || `${formatMetric(protocolB.dose, 3)}${unit}` }} / {{ protocolB.interval }}d
           </span>
         </div>
       </div>
@@ -76,11 +76,14 @@ const svgRef = ref(null)
 const wrapperRef = ref(null)
 const stageRef = ref(null)
 
-const margin = { top: 20, right: 156, bottom: 48, left: 62 }
+const margin = { top: 20, right: 176, bottom: 48, left: 66 }
 const CHART_HEIGHT = 340
 const MIN_WIDTH = 640
 
 let resizeObserver = null
+let resizeRafId = null
+let lastChartWidth = 0
+let currentHidePointer = null
 
 const tooltip = reactive({
   visible: false,
@@ -141,9 +144,14 @@ function formatSignedDiff(diff) {
   return `${sign}${roundTo(Math.abs(diff), 2)}`
 }
 
-function truncateLabel(text, maxLen = 23) {
+function truncateLabel(text, maxLen = 11) {
   if (!text) return ''
   return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text
+}
+
+function formatAnnotationLabel(prefix, protocolLabel, value, unit) {
+  const shortLabel = truncateLabel(protocolLabel, 11)
+  return `${prefix} ${shortLabel} (~${formatMetric(value, 2)}${unit})`
 }
 
 function findClosestPoint(points, targetTime) {
@@ -198,6 +206,7 @@ function drawChart() {
   svg.selectAll('*').remove()
 
   const chartWidth = getChartWidth()
+  lastChartWidth = chartWidth
   const width = chartWidth - margin.left - margin.right
   const height = CHART_HEIGHT - margin.top - margin.bottom
 
@@ -206,6 +215,14 @@ function drawChart() {
     .attr('height', CHART_HEIGHT)
 
   const defs = svg.append('defs')
+
+  defs.append('clipPath')
+    .attr('id', `plot-clip-${uid}`)
+    .append('rect')
+    .attr('x', 0)
+    .attr('y', 0)
+    .attr('width', width)
+    .attr('height', height)
 
   const gradA = defs.append('linearGradient')
     .attr('id', `chart-grad-a-${uid}`)
@@ -259,16 +276,17 @@ function drawChart() {
     .y(d => y(d.load))
     .curve(d3.curveLinear)
 
+  const plotLayer = g.append('g').attr('clip-path', `url(#plot-clip-${uid})`)
   const annotations = []
 
   // Protocol A
   if (props.protocolA?.points?.length) {
-    g.append('path')
+    plotLayer.append('path')
       .datum(props.protocolA.points)
       .attr('d', areaGen)
       .attr('fill', `url(#chart-grad-a-${uid})`)
 
-    g.append('path')
+    plotLayer.append('path')
       .datum(props.protocolA.points)
       .attr('d', lineGen)
       .attr('fill', 'none')
@@ -280,27 +298,27 @@ function drawChart() {
       value: props.protocolA.peakSteady,
       color: palette.colorA,
       opacity: 0.7,
-      label: truncateLabel(`Pico ${props.protocolA.label} (~${formatMetric(props.protocolA.peakSteady, 1)}${props.unit})`)
+      label: formatAnnotationLabel('Pico', props.protocolA.label, props.protocolA.peakSteady, props.unit)
     })
 
-    if (!props.protocolA.isCompleteWashout && props.protocolA.troughSteady >= 0.01) {
+    if (!props.protocolA.isCompleteWashout && props.protocolA.troughSteady > 0) {
       annotations.push({
         value: props.protocolA.troughSteady,
         color: palette.colorA,
         opacity: 0.45,
-        label: truncateLabel(`Vale ${props.protocolA.label} (~${formatMetric(props.protocolA.troughSteady, 1)}${props.unit})`)
+        label: formatAnnotationLabel('Vale', props.protocolA.label, props.protocolA.troughSteady, props.unit)
       })
     }
   }
 
   // Protocol B
   if (props.protocolB?.points?.length) {
-    g.append('path')
+    plotLayer.append('path')
       .datum(props.protocolB.points)
       .attr('d', areaGen)
       .attr('fill', `url(#chart-grad-b-${uid})`)
 
-    g.append('path')
+    plotLayer.append('path')
       .datum(props.protocolB.points)
       .attr('d', lineGen)
       .attr('fill', 'none')
@@ -311,15 +329,15 @@ function drawChart() {
       value: props.protocolB.peakSteady,
       color: palette.colorB,
       opacity: 0.75,
-      label: truncateLabel(`Pico ${props.protocolB.label} (~${formatMetric(props.protocolB.peakSteady, 1)}${props.unit})`)
+      label: formatAnnotationLabel('Pico', props.protocolB.label, props.protocolB.peakSteady, props.unit)
     })
 
-    if (!props.protocolB.isCompleteWashout && props.protocolB.troughSteady >= 0.01) {
+    if (!props.protocolB.isCompleteWashout && props.protocolB.troughSteady > 0) {
       annotations.push({
         value: props.protocolB.troughSteady,
         color: palette.colorB,
         opacity: 0.45,
-        label: truncateLabel(`Vale ${props.protocolB.label} (~${formatMetric(props.protocolB.troughSteady, 1)}${props.unit})`)
+        label: formatAnnotationLabel('Vale', props.protocolB.label, props.protocolB.troughSteady, props.unit)
       })
     }
   }
@@ -457,6 +475,7 @@ function drawChart() {
     focusGroup.style('display', 'none')
     tooltip.visible = false
   }
+  currentHidePointer = hidePointer
 
   g.append('rect')
     .attr('width', width)
@@ -487,19 +506,42 @@ watch(
   { deep: true }
 )
 
+const handleOutsidePointerDown = (event) => {
+  if (!tooltip.visible) return
+  if (stageRef.value && !stageRef.value.contains(event.target)) {
+    currentHidePointer?.()
+  }
+}
+
 onMounted(() => {
   nextTick(() => drawChart())
   if (wrapperRef.value && typeof ResizeObserver !== 'undefined') {
     resizeObserver = new ResizeObserver(() => {
-      drawChart()
+      const nextWidth = getChartWidth()
+      if (nextWidth === lastChartWidth) return
+      if (resizeRafId !== null) cancelAnimationFrame(resizeRafId)
+      resizeRafId = requestAnimationFrame(() => {
+        resizeRafId = null
+        drawChart()
+      })
     })
     resizeObserver.observe(wrapperRef.value)
+  }
+  if (typeof document !== 'undefined') {
+    document.addEventListener('pointerdown', handleOutsidePointerDown)
   }
 })
 
 onUnmounted(() => {
+  if (resizeRafId !== null) {
+    cancelAnimationFrame(resizeRafId)
+    resizeRafId = null
+  }
   if (resizeObserver) {
     resizeObserver.disconnect()
+  }
+  if (typeof document !== 'undefined') {
+    document.removeEventListener('pointerdown', handleOutsidePointerDown)
   }
 })
 </script>
@@ -507,6 +549,7 @@ onUnmounted(() => {
 <style scoped>
 .chart-wrapper {
   width: 100%;
+  min-width: 0;
   display: flex;
   flex-direction: column;
   gap: 0.85rem;

@@ -35,6 +35,18 @@ describe('calculateAnalyticalSteadyState', () => {
     expect(res.peakSteady).toBeCloseTo(0.1, 5)
     expect(Number.isFinite(res.troughSteady)).toBe(true)
   })
+
+  it('guards invalid/non-positive inputs and extreme halfLife >> interval cases', () => {
+    expect(calculateAnalyticalSteadyState(0, 7, 5)).toBeNull()
+    expect(calculateAnalyticalSteadyState(5, 0, 5)).toBeNull()
+    expect(calculateAnalyticalSteadyState(5, 7, -1)).toBeNull()
+    expect(calculateAnalyticalSteadyState(NaN, 7, 5)).toBeNull()
+
+    const extreme = calculateAnalyticalSteadyState(1, 0.125, 1e15)
+    expect(extreme).not.toBeNull()
+    expect(Number.isFinite(extreme.peakSteady)).toBe(true)
+    expect(Number.isFinite(extreme.accumulationRatio)).toBe(true)
+  })
 })
 
 describe('computeSimulationHorizon & simulateProtocolCurve', () => {
@@ -70,6 +82,21 @@ describe('computeSimulationHorizon & simulateProtocolCurve', () => {
     const curve = simulateProtocolCurve(1, 0.01, 0.5, 14)
     expect(curve.points.length).toBeLessThanOrEqual(1500)
   })
+
+  it('adds early exponential decay checkpoints for ultra-short half-lives over long intervals', () => {
+    const curve = simulateProtocolCurve(0.1, 7, 0.03, 14)
+    const firstIntervalDecayPoints = curve.points.filter(p => p.time > 0 && p.time < 0.25)
+    expect(firstIntervalDecayPoints.length).toBeGreaterThanOrEqual(4)
+    expect(curve.points.length).toBeLessThanOrEqual(1500)
+    for (let i = 1; i < curve.points.length; i++) {
+      expect(curve.points[i].time).toBeGreaterThan(curve.points[i - 1].time)
+    }
+  })
+
+  it('handles invalid halfLifeDays safely in computeSimulationHorizon', () => {
+    expect(computeSimulationHorizon(NaN, [7])).toBe(42)
+    expect(computeSimulationHorizon(-2, [7])).toBe(42)
+  })
 })
 
 describe('calculateVialDuration & formatDuration', () => {
@@ -95,6 +122,7 @@ describe('calculateVialDuration & formatDuration', () => {
     expect(formatDuration(1)).toBe('1 dia')
     expect(formatDuration(8)).toBe('1 semana e 1 dia')
     expect(formatDuration(10)).toBe('1 semana e 3 dias')
+    expect(formatDuration(0.02)).toBe('< 0.1 dias')
     expect(formatDuration(0)).toBe('-')
   })
 })

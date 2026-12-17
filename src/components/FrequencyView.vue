@@ -46,12 +46,19 @@
           </label>
           <input
             id="custom-hl-input"
-            type="number"
-            v-model.number="freqState.customHalfLifeDays"
-            min="0.02"
-            step="0.5"
+            type="text"
+            inputmode="decimal"
+            :value="customHalfLifeText"
+            placeholder="5"
+            :aria-invalid="customHalfLifeInvalid ? 'true' : 'false'"
             class="field-input mono-num"
+            :class="{ 'is-invalid': customHalfLifeInvalid }"
+            @input="onCustomHalfLifeInput($event)"
+            @blur="onCustomHalfLifeBlur"
           />
+          <span v-if="customHalfLifeInvalid" class="inline-error-hint" role="alert">
+            Informe um número maior que zero.
+          </span>
         </div>
       </div>
 
@@ -117,40 +124,51 @@
               inputmode="decimal"
               :value="doseTextA"
               :placeholder="getDosePlaceholder('protocolA', '5')"
+              :aria-invalid="doseInvalidA ? 'true' : 'false'"
               class="field-input mono-num"
+              :class="{ 'is-invalid': doseInvalidA }"
               @input="onDoseInput('protocolA', $event)"
               @blur="onDoseBlur('protocolA')"
             />
+            <span v-if="doseInvalidA" class="inline-error-hint" role="alert">
+              Informe uma dose positiva maior que zero.
+            </span>
           </div>
 
           <div class="protocol-field">
-            <label>Frequência (dias)</label>
+            <span class="field-group-label">Frequência (dias)</span>
             <div class="freq-buttons">
               <button
                 v-for="freq in frequencyOptions"
                 :key="'a-' + freq.value"
                 type="button"
                 class="freq-btn mono-num"
+                :aria-pressed="freqState.protocolA.freq === freq.value && !freqState.protocolA.customActive"
                 :class="{ selected: freqState.protocolA.freq === freq.value && !freqState.protocolA.customActive }"
                 @click="setFreq('protocolA', freq.value)"
               >
                 {{ freq.label }}
               </button>
-              <div class="freq-custom" :class="{ active: freqState.protocolA.customActive }">
+              <div
+                class="freq-custom"
+                :class="{ active: freqState.protocolA.customActive, 'is-invalid': freqCustomInvalidA }"
+              >
                 <input
-                  type="number"
-                  v-model.number="freqState.protocolA.freqCustom"
-                  min="0.125"
-                  step="0.25"
+                  type="text"
+                  inputmode="decimal"
+                  :value="freqCustomTextA"
                   placeholder="..."
                   aria-label="Frequência personalizada protocolo A"
+                  :aria-invalid="freqCustomInvalidA ? 'true' : 'false'"
                   class="freq-custom-input mono-num"
-                  @focus="freqState.protocolA.customActive = true"
-                  @input="onCustomInput('protocolA')"
+                  @input="onCustomInput('protocolA', $event)"
                   @blur="onCustomBlur('protocolA')"
                 />
               </div>
             </div>
+            <span v-if="freqCustomInvalidA" class="inline-error-hint" role="alert">
+              Informe um intervalo positivo em dias.
+            </span>
           </div>
         </div>
 
@@ -214,40 +232,51 @@
               inputmode="decimal"
               :value="doseTextB"
               :placeholder="getDosePlaceholder('protocolB', '2.5')"
+              :aria-invalid="doseInvalidB ? 'true' : 'false'"
               class="field-input mono-num"
+              :class="{ 'is-invalid': doseInvalidB }"
               @input="onDoseInput('protocolB', $event)"
               @blur="onDoseBlur('protocolB')"
             />
+            <span v-if="doseInvalidB" class="inline-error-hint" role="alert">
+              Informe uma dose positiva maior que zero.
+            </span>
           </div>
 
           <div class="protocol-field">
-            <label>Frequência (dias)</label>
+            <span class="field-group-label">Frequência (dias)</span>
             <div class="freq-buttons">
               <button
                 v-for="freq in frequencyOptions"
                 :key="'b-' + freq.value"
                 type="button"
                 class="freq-btn mono-num"
+                :aria-pressed="freqState.protocolB.freq === freq.value && !freqState.protocolB.customActive"
                 :class="{ selected: freqState.protocolB.freq === freq.value && !freqState.protocolB.customActive }"
                 @click="setFreq('protocolB', freq.value)"
               >
                 {{ freq.label }}
               </button>
-              <div class="freq-custom" :class="{ active: freqState.protocolB.customActive }">
+              <div
+                class="freq-custom"
+                :class="{ active: freqState.protocolB.customActive, 'is-invalid': freqCustomInvalidB }"
+              >
                 <input
-                  type="number"
-                  v-model.number="freqState.protocolB.freqCustom"
-                  min="0.125"
-                  step="0.25"
+                  type="text"
+                  inputmode="decimal"
+                  :value="freqCustomTextB"
                   placeholder="..."
                   aria-label="Frequência personalizada protocolo B"
+                  :aria-invalid="freqCustomInvalidB ? 'true' : 'false'"
                   class="freq-custom-input mono-num"
-                  @focus="freqState.protocolB.customActive = true"
-                  @input="onCustomInput('protocolB')"
+                  @input="onCustomInput('protocolB', $event)"
                   @blur="onCustomBlur('protocolB')"
                 />
               </div>
             </div>
+            <span v-if="freqCustomInvalidB" class="inline-error-hint" role="alert">
+              Informe um intervalo positivo em dias.
+            </span>
           </div>
         </div>
       </div>
@@ -370,24 +399,33 @@
               :key="'qv-' + v"
               type="button"
               class="quick-vial-btn mono-num"
+              :aria-pressed="isVialSelected(v)"
               :class="{ active: isVialSelected(v) }"
-              @click="state.vialAmount = v"
+              @click="selectQuickVial(v)"
             >
               {{ v }}{{ activeUnit }}
             </button>
-            <div class="quick-vial-custom">
+            <div
+              class="quick-vial-custom"
+              :class="{ active: isCustomVialActive, 'is-invalid': customVialInvalid }"
+            >
               <input
-                type="number"
-                v-model.number="state.vialAmount"
-                min="0.1"
-                step="any"
+                type="text"
+                inputmode="decimal"
+                :value="customVialText"
                 placeholder="Outro"
                 aria-label="Frasco personalizado na simulação"
+                :aria-invalid="customVialInvalid ? 'true' : 'false'"
                 class="quick-vial-input mono-num"
+                @input="onCustomVialInput($event)"
+                @blur="onCustomVialBlur"
               />
               <span class="mono-num">{{ activeUnit }}</span>
             </div>
           </div>
+          <span v-if="customVialInvalid" class="inline-error-hint" role="alert">
+            Informe um tamanho de frasco positivo maior que zero.
+          </span>
         </div>
 
         <div v-if="isVialConfigured" class="vial-info-pill-container">
@@ -432,7 +470,7 @@
           <div v-if="vialDurationA" class="sim-card-content">
             <div v-if="vialDurationA.exceedsVial" class="sim-vial-alert">
               <AlertTriangleIcon :size="16" />
-              <span>Dose ({{ freqState.protocolA.dose }}{{ activeUnit }}) excede o frasco ({{ state.vialAmount }}{{ activeUnit }}).</span>
+              <span>Dose ({{ formatDoseDisplay(freqState.protocolA.dose, activeUnit, freqState.protocolA.doseUnit === 'mcg') }}) excede o frasco ({{ state.vialAmount }}{{ activeUnit }}).</span>
             </div>
 
             <template v-else>
@@ -457,7 +495,7 @@
                 </div>
                 <div class="sim-detail-row">
                   <span>Total de dias</span>
-                  <strong class="mono-num">{{ Math.round(vialDurationA.durationDays) }} dias</strong>
+                  <strong class="mono-num">{{ formatRoundedDays(vialDurationA.durationDays) }}</strong>
                 </div>
               </div>
             </template>
@@ -487,7 +525,7 @@
           <div v-if="vialDurationB" class="sim-card-content">
             <div v-if="vialDurationB.exceedsVial" class="sim-vial-alert">
               <AlertTriangleIcon :size="16" />
-              <span>Dose ({{ freqState.protocolB.dose }}{{ activeUnit }}) excede o frasco ({{ state.vialAmount }}{{ activeUnit }}).</span>
+              <span>Dose ({{ formatDoseDisplay(freqState.protocolB.dose, activeUnit, freqState.protocolB.doseUnit === 'mcg') }}) excede o frasco ({{ state.vialAmount }}{{ activeUnit }}).</span>
             </div>
 
             <template v-else>
@@ -512,7 +550,7 @@
                 </div>
                 <div class="sim-detail-row">
                   <span>Total de dias</span>
-                  <strong class="mono-num">{{ Math.round(vialDurationB.durationDays) }} dias</strong>
+                  <strong class="mono-num">{{ formatRoundedDays(vialDurationB.durationDays) }}</strong>
                 </div>
               </div>
             </template>
@@ -569,7 +607,7 @@ import {
   AlertTriangle as AlertTriangleIcon,
   CheckCircle as CheckCircleIcon
 } from 'lucide-vue-next'
-import { state } from '../state.js'
+import { state, resetFrequencyDoses } from '../state.js'
 import {
   PEPTIDES,
   ADDITIONAL_HORMONES,
@@ -639,33 +677,6 @@ const medicationGroups = computed(() => {
   return Object.entries(groups).map(([label, items]) => ({ label, items }))
 })
 
-// Sync selected peptide from Calculator -> Frequency
-watch(
-  () => state.selectedPeptideId,
-  (pepId) => {
-    if (pepId === 'custom') {
-      freqState.selectedMedication = CUSTOM_MED_NAME
-      return
-    }
-    const match = PEPTIDES.find(p => p.id === pepId)
-    if (match) {
-      freqState.selectedMedication = match.name
-    }
-  },
-  { immediate: true }
-)
-
-// Pre-fill Protocol A dose from Calculator once if still empty
-watch(
-  () => state.doseAmount,
-  (val) => {
-    if (val && freqState.protocolA.dose === null) {
-      freqState.protocolA.dose = val
-    }
-  },
-  { immediate: true }
-)
-
 const selectedMedObj = computed(() => {
   return medications.find(m => m.name === freqState.selectedMedication) || medications[0]
 })
@@ -678,6 +689,43 @@ const activeUnit = computed(() => {
   }
   return selectedMedObj.value?.unit || 'mg'
 })
+
+let lastActiveUnit = activeUnit.value
+
+const calcUnit = computed(() => {
+  if (state.selectedPeptideId === 'custom' || !state.selectedPeptideId) {
+    return state.unit === 'UI' ? 'UI' : 'mg'
+  }
+  const pep = PEPTIDES.find(p => p.id === state.selectedPeptideId)
+  return pep?.unit || 'mg'
+})
+
+// Sync selected peptide from Calculator -> Frequency only when Calculator selection changes while mounted
+watch(
+  () => state.selectedPeptideId,
+  (pepId) => {
+    if (pepId === 'custom') {
+      freqState.selectedMedication = CUSTOM_MED_NAME
+      return
+    }
+    const match = PEPTIDES.find(p => p.id === pepId)
+    if (match) {
+      freqState.selectedMedication = match.name
+    }
+  }
+)
+
+// Pre-fill Protocol A dose from Calculator once if still empty and units match
+watch(
+  () => state.doseAmount,
+  (val) => {
+    const parsed = parsePositiveNumber(val)
+    if (parsed !== null && freqState.protocolA.dose === null && calcUnit.value === activeUnit.value) {
+      freqState.protocolA.dose = parsed
+    }
+  },
+  { immediate: true }
+)
 
 const selectedMedVials = computed(() => {
   if (activeUnit.value === 'UI') {
@@ -702,17 +750,63 @@ function handleMedicationChange() {
   const med = selectedMedObj.value
   if (!med) return
   const prefUnit = med.doseUnit === 'mcg' ? 'mcg' : 'mg'
-  freqState.protocolA.doseUnit = prefUnit
-  freqState.protocolB.doseUnit = prefUnit
+  const nextUnit = activeUnit.value
+  if (lastActiveUnit !== nextUnit) {
+    resetFrequencyDoses(prefUnit)
+    doseTextA.value = ''
+    doseTextB.value = ''
+    doseInvalidA.value = false
+    doseInvalidB.value = false
+  } else {
+    freqState.protocolA.doseUnit = prefUnit
+    freqState.protocolB.doseUnit = prefUnit
+  }
+  lastActiveUnit = nextUnit
   if (freqState.protocolA.freq === null) {
     freqState.protocolA.freq = med.defaultFrequencyDays || 7
   }
 }
 
+const customHalfLifeText = ref(String(freqState.customHalfLifeDays ?? 5.0))
+const customHalfLifeInvalid = ref(false)
+
+function onCustomHalfLifeInput(event) {
+  const raw = event.target.value
+  customHalfLifeText.value = raw
+  const parsed = parsePositiveNumber(raw)
+  if (parsed === null) {
+    customHalfLifeInvalid.value = true
+    return
+  }
+  customHalfLifeInvalid.value = false
+  freqState.customHalfLifeDays = parsed
+}
+
+function onCustomHalfLifeBlur() {
+  if (parsePositiveNumber(customHalfLifeText.value) === null) {
+    const fallback = parsePositiveNumber(freqState.customHalfLifeDays) ?? 5.0
+    freqState.customHalfLifeDays = fallback
+    customHalfLifeText.value = String(fallback)
+    customHalfLifeInvalid.value = false
+  }
+}
+
+watch(
+  () => freqState.customHalfLifeDays,
+  (val) => {
+    const parsed = parsePositiveNumber(val)
+    if (parsed !== null && !customHalfLifeInvalid.value) {
+      customHalfLifeText.value = String(parsed)
+    }
+  }
+)
+
 const doseInputARef = ref(null)
 const doseInputBRef = ref(null)
 const doseTextA = ref('')
 const doseTextB = ref('')
+const doseInvalidA = ref(false)
+const doseInvalidB = ref(false)
 
 function formatProtocolDoseText(protocolKey) {
   const d = parsePositiveNumber(freqState[protocolKey].dose)
@@ -746,18 +840,27 @@ function setProtocolDoseUnit(protocolKey, nextUnit) {
 
 function onDoseInput(protocolKey, event) {
   const raw = event.target.value
+  const invalidRef = protocolKey === 'protocolA' ? doseInvalidA : doseInvalidB
   if (protocolKey === 'protocolA') {
     doseTextA.value = raw
   } else {
     doseTextB.value = raw
   }
 
-  const parsed = parsePositiveNumber(raw)
-  if (parsed === null) {
+  if (!raw.trim()) {
+    invalidRef.value = false
     freqState[protocolKey].dose = null
     return
   }
 
+  const parsed = parsePositiveNumber(raw)
+  if (parsed === null) {
+    invalidRef.value = true
+    freqState[protocolKey].dose = null
+    return
+  }
+
+  invalidRef.value = false
   freqState[protocolKey].dose =
     activeUnit.value === 'mg' && freqState[protocolKey].doseUnit === 'mcg'
       ? roundTo(parsed / 1000, 6)
@@ -766,12 +869,15 @@ function onDoseInput(protocolKey, event) {
 
 function onDoseBlur(protocolKey) {
   const textRef = protocolKey === 'protocolA' ? doseTextA : doseTextB
+  const invalidRef = protocolKey === 'protocolA' ? doseInvalidA : doseInvalidB
   if (parsePositiveNumber(textRef.value) === null) {
     textRef.value = ''
+    invalidRef.value = false
   }
 }
 
 function syncCalcDose(protocolKey) {
+  if (calcUnit.value !== activeUnit.value) return
   const parsed = parsePositiveNumber(state.doseAmount)
   if (parsed === null) return
   if (activeUnit.value === 'mg' && parsed < 0.1) {
@@ -781,8 +887,10 @@ function syncCalcDose(protocolKey) {
   const formatted = formatProtocolDoseText(protocolKey)
   if (protocolKey === 'protocolA') {
     doseTextA.value = formatted
+    doseInvalidA.value = false
   } else {
     doseTextB.value = formatted
+    doseInvalidB.value = false
   }
 }
 
@@ -818,23 +926,65 @@ const frequencyOptions = [
   { value: 0.5, label: '12h' }
 ]
 
+const freqCustomTextA = ref(
+  freqState.protocolA.customActive && parsePositiveNumber(freqState.protocolA.freqCustom) !== null
+    ? String(freqState.protocolA.freqCustom)
+    : ''
+)
+const freqCustomTextB = ref(
+  freqState.protocolB.customActive && parsePositiveNumber(freqState.protocolB.freqCustom) !== null
+    ? String(freqState.protocolB.freqCustom)
+    : ''
+)
+const freqCustomInvalidA = ref(false)
+const freqCustomInvalidB = ref(false)
+
 function setFreq(protocolKey, val) {
   freqState[protocolKey].freq = val
   freqState[protocolKey].customActive = false
   freqState[protocolKey].freqCustom = null
-}
-
-function onCustomInput(protocolKey) {
-  const customVal = parsePositiveNumber(freqState[protocolKey].freqCustom)
-  if (customVal !== null) {
-    freqState[protocolKey].freq = customVal
-    freqState[protocolKey].customActive = true
+  if (protocolKey === 'protocolA') {
+    freqCustomTextA.value = ''
+    freqCustomInvalidA.value = false
+  } else {
+    freqCustomTextB.value = ''
+    freqCustomInvalidB.value = false
   }
 }
 
-function onCustomBlur(protocolKey) {
-  if (parsePositiveNumber(freqState[protocolKey].freqCustom) === null) {
+function onCustomInput(protocolKey, event) {
+  const raw = event.target.value
+  const textRef = protocolKey === 'protocolA' ? freqCustomTextA : freqCustomTextB
+  const invalidRef = protocolKey === 'protocolA' ? freqCustomInvalidA : freqCustomInvalidB
+  textRef.value = raw
+
+  if (!raw.trim()) {
+    invalidRef.value = false
     freqState[protocolKey].customActive = false
+    freqState[protocolKey].freqCustom = null
+    return
+  }
+
+  const customVal = parsePositiveNumber(raw)
+  if (customVal === null) {
+    invalidRef.value = true
+    return
+  }
+
+  invalidRef.value = false
+  freqState[protocolKey].freq = customVal
+  freqState[protocolKey].freqCustom = customVal
+  freqState[protocolKey].customActive = true
+}
+
+function onCustomBlur(protocolKey) {
+  const textRef = protocolKey === 'protocolA' ? freqCustomTextA : freqCustomTextB
+  const invalidRef = protocolKey === 'protocolA' ? freqCustomInvalidA : freqCustomInvalidB
+  if (parsePositiveNumber(textRef.value) === null) {
+    textRef.value = ''
+    invalidRef.value = false
+    freqState[protocolKey].customActive = false
+    freqState[protocolKey].freqCustom = null
   }
 }
 
@@ -849,12 +999,14 @@ const effectiveFreqA = computed(() => getEffectiveFreq(freqState.protocolA))
 const effectiveFreqB = computed(() => getEffectiveFreq(freqState.protocolB))
 
 const showCalcSyncA = computed(() => {
+  if (calcUnit.value !== activeUnit.value) return false
   const calcDose = parsePositiveNumber(state.doseAmount)
   const doseA = parsePositiveNumber(freqState.protocolA.dose)
   return calcDose !== null && (doseA === null || Math.abs(calcDose - doseA) > 1e-9)
 })
 
 const showCalcSyncB = computed(() => {
+  if (calcUnit.value !== activeUnit.value) return false
   const calcDose = parsePositiveNumber(state.doseAmount)
   const doseB = parsePositiveNumber(freqState.protocolB.dose)
   return calcDose !== null && (doseB === null || Math.abs(calcDose - doseB) > 1e-9)
@@ -874,6 +1026,7 @@ const chartDataA = computed(() => {
   if (!curve) return null
   return {
     label: freqState.protocolA.label || 'Protocolo A',
+    doseDisplay: formatDoseDisplay(dose, activeUnit.value, freqState.protocolA.doseUnit === 'mcg'),
     ...curve
   }
 })
@@ -886,9 +1039,74 @@ const chartDataB = computed(() => {
   if (!curve) return null
   return {
     label: freqState.protocolB.label || 'Protocolo B',
+    doseDisplay: formatDoseDisplay(dose, activeUnit.value, freqState.protocolB.doseUnit === 'mcg'),
     ...curve
   }
 })
+
+const customVialText = ref('')
+const customVialInvalid = ref(false)
+
+const isCustomVialActive = computed(() => {
+  const v = parsePositiveNumber(state.vialAmount)
+  if (v === null) return false
+  return !selectedMedVials.value.some(opt => Math.abs(opt - v) < 1e-9)
+})
+
+watch(
+  [() => state.vialAmount, selectedMedVials],
+  ([vial]) => {
+    const parsed = parsePositiveNumber(vial)
+    if (parsed === null) {
+      if (!customVialInvalid.value) customVialText.value = ''
+      return
+    }
+    const matchesPreset = selectedMedVials.value.some(opt => Math.abs(opt - parsed) < 1e-9)
+    if (matchesPreset) {
+      customVialText.value = ''
+      customVialInvalid.value = false
+    } else {
+      customVialText.value = String(roundTo(parsed, 4))
+      customVialInvalid.value = false
+    }
+  },
+  { immediate: true }
+)
+
+function selectQuickVial(v) {
+  customVialText.value = ''
+  customVialInvalid.value = false
+  state.vialAmount = v
+}
+
+function onCustomVialInput(event) {
+  const raw = event.target.value
+  customVialText.value = raw
+  if (!raw.trim()) {
+    customVialInvalid.value = false
+    state.vialAmount = null
+    return
+  }
+  const parsed = parsePositiveNumber(raw)
+  if (parsed === null) {
+    customVialInvalid.value = true
+    return
+  }
+  customVialInvalid.value = false
+  state.vialAmount = parsed
+}
+
+function onCustomVialBlur() {
+  if (parsePositiveNumber(customVialText.value) === null) {
+    customVialInvalid.value = false
+    const existing = parsePositiveNumber(state.vialAmount)
+    if (existing !== null && !selectedMedVials.value.some(opt => Math.abs(opt - existing) < 1e-9)) {
+      customVialText.value = String(roundTo(existing, 4))
+    } else {
+      customVialText.value = ''
+    }
+  }
+}
 
 // Vial Duration Simulation
 function goToCalculator() {
@@ -942,6 +1160,13 @@ const comparisonClass = computed(() => {
   return 'equal'
 })
 
+function formatRoundedDays(days) {
+  if (typeof days !== 'number' || !Number.isFinite(days) || days <= 0) return '0 dias'
+  if (days < 0.5) return '< 1 dia'
+  const rounded = Math.round(days)
+  return `${rounded} ${rounded === 1 ? 'dia' : 'dias'}`
+}
+
 const comparisonMessage = computed(() => {
   if (!canCompareVialDuration.value) return ''
   const diff = Math.abs(differenceDays.value)
@@ -949,13 +1174,14 @@ const comparisonMessage = computed(() => {
   const labelB = freqState.protocolB.label || 'Protocolo B'
 
   if (diff < 0.01) {
-    return `Ambos os protocolos consomem o frasco de ${state.vialAmount}${activeUnit.value} em cerca de ${Math.round(vialDurationA.value.durationDays)} dias.`
+    return `Ambos os protocolos consomem o frasco de ${state.vialAmount}${activeUnit.value} em cerca de ${formatRoundedDays(vialDurationA.value.durationDays)}.`
   }
   const formattedDiff = formatDuration(diff)
+  const extraDaysNote = diff >= 7 ? ` (${formatRoundedDays(diff)})` : ''
   if (differenceDays.value > 0) {
-    return `O frasco dura ${formattedDiff} (${Math.round(diff)} dias) a mais no protocolo ${labelB} em comparação ao ${labelA}.`
+    return `O frasco dura ${formattedDiff}${extraDaysNote} a mais no protocolo ${labelB} em comparação ao ${labelA}.`
   }
-  return `O frasco dura ${formattedDiff} (${Math.round(diff)} dias) a mais no protocolo ${labelA} em comparação ao ${labelB}.`
+  return `O frasco dura ${formattedDiff}${extraDaysNote} a mais no protocolo ${labelA} em comparação ao ${labelB}.`
 })
 </script>
 
@@ -1181,7 +1407,8 @@ const comparisonMessage = computed(() => {
   color: #ffffff;
 }
 
-.protocol-field label {
+.protocol-field > label,
+.field-group-label {
   font-size: 0.74rem;
   color: var(--text-muted);
   text-transform: uppercase;
@@ -1221,6 +1448,19 @@ const comparisonMessage = computed(() => {
 .field-input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.field-input.is-invalid,
+.freq-custom.is-invalid,
+.quick-vial-custom.is-invalid {
+  border-color: var(--danger);
+  box-shadow: 0 0 0 2px var(--danger-soft);
+}
+
+.inline-error-hint {
+  font-size: 0.75rem;
+  color: var(--danger);
+  font-weight: 500;
 }
 
 .field-input::-webkit-outer-spin-button,
@@ -1353,6 +1593,8 @@ const comparisonMessage = computed(() => {
 /* Chart Panel */
 .chart-panel {
   min-height: 360px;
+  min-width: 0;
+  width: 100%;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1455,6 +1697,18 @@ const comparisonMessage = computed(() => {
   border: 1px dashed var(--border-strong);
   border-radius: var(--radius-sm);
   padding: 0.2rem 0.55rem;
+  transition: border-color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.quick-vial-custom:focus-within {
+  border-style: solid;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-soft);
+}
+
+.quick-vial-custom.active {
+  border-style: solid;
+  border-color: var(--accent);
 }
 
 .quick-vial-input {
@@ -1565,6 +1819,7 @@ const comparisonMessage = computed(() => {
 
 .sim-card-header {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
   align-items: center;
   gap: 0.5rem;
