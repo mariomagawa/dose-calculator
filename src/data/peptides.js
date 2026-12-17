@@ -198,11 +198,12 @@ export const PEPTIDES = [
     defaultFrequencyDays: 1,
     vials: [50, 100],
     doses: [
+      { value: 0.5, label: '0.5mg' },
       { value: 1, label: '1mg' },
       { value: 1.5, label: '1.5mg' },
       { value: 2, label: '2mg' },
       { value: 2.5, label: '2.5mg' },
-      { value: 5, label: '5mg' }
+      { value: 3, label: '3mg' }
     ],
     description: 'Estimula síntese de colágeno, elastina, angiogênese e reparo tecidual.',
     badge: 'Colágeno & Pele'
